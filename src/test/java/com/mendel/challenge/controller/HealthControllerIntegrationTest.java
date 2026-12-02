@@ -21,8 +21,7 @@ class HealthControllerIntegrationTest {
     void healthEndpointReturnsOk() throws Exception {
         mockMvc.perform(get("/health"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("ok"))
-                .andExpect(jsonPath("$.message").value("Hello from Mendel Transactions Service"));
+                .andExpect(jsonPath("$.status").value("ok"));
     }
 
     @Test

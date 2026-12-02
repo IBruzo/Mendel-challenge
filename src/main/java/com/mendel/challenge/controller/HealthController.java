@@ -1,6 +1,6 @@
 package com.mendel.challenge.controller;
 
-import java.util.Map;
+import com.mendel.challenge.controller.dto.StatusResponse;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -8,10 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class HealthController {
 
     @GetMapping("/health")
-    public Map<String, String> health() {
-        return Map.of(
-                "status", "ok",
-                "message", "Hello from Mendel Transactions Service"
-        );
+    public StatusResponse health() {
+        return StatusResponse.ok();
     }
 }

@@ -66,24 +66,14 @@ public class InMemoryTransactionRepository implements TransactionRepository {
             }
             BigDecimal total = BigDecimal.ZERO;
             Deque<Long> queue = new ArrayDeque<>();
-            Set<Long> visited = new HashSet<>();
             queue.add(id);
-            visited.add(id);
 
-            
             while (!queue.isEmpty()) {
                 Long currentId = queue.poll();
-                Transaction current = transactionsById.get(currentId);
-                if (current != null) {
-                    total = total.add(current.amount());
-                }
+                total = total.add(transactionsById.get(currentId).amount());
                 Set<Long> children = childrenByParentId.get(currentId);
                 if (children != null) {
-                    for (Long childId : children) {
-                        if (visited.add(childId)) {
-                            queue.add(childId);
-                        }
-                    }
+                    queue.addAll(children);
                 }
             }
             return Optional.of(total);
@@ -93,17 +83,10 @@ public class InMemoryTransactionRepository implements TransactionRepository {
     }
 
     private void validateNoCycle(long transactionId, Long parentId) {
-        if (parentId == null) {
-            return;
-        }
         Long cursor = parentId;
-        Set<Long> visited = new HashSet<>();
         while (cursor != null) {
             if (cursor == transactionId) {
                 throw new CyclicTransactionException(transactionId, parentId);
-            }
-            if (!visited.add(cursor)) {
-                break;
             }
             Transaction ancestor = transactionsById.get(cursor);
             cursor = ancestor != null ? ancestor.parentId() : null;
