@@ -1,0 +1,172 @@
+package com.mendel.challenge.controller;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.mendel.challenge.repository.InMemoryTransactionRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class TransactionControllerIntegrationTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private InMemoryTransactionRepository repository;
+
+    @BeforeEach
+    void setUp() {
+        repository.clear();
+    }
+
+    @Test
+    void putTransactionWithoutParentReturnsOk() throws Exception {
+        mockMvc.perform(put("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"));
+    }
+
+    @Test
+    void putTransactionWithParentAndOutOfOrderParentReturnsOk() throws Exception {
+        mockMvc.perform(put("/transactions/11")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 10000,
+                                  "type": "shopping",
+                                  "parent_id": 10
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"));
+
+        mockMvc.perform(put("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"));
+    }
+
+    @Test
+    void putTransactionAllowsUpsertNegativeAndZeroAmounts() throws Exception {
+        mockMvc.perform(put("/transactions/30")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": -250.75,
+                                  "type": "refund"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"));
+
+        mockMvc.perform(put("/transactions/30")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 0,
+                                  "type": "adjustment"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("ok"));
+    }
+
+    @Test
+    void putTransactionRejectsSelfReferenceWithProblemDetail() throws Exception {
+        mockMvc.perform(put("/transactions/40")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 100,
+                                  "type": "cars",
+                                  "parent_id": 40
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Cyclic Transaction Reference"))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void putTransactionRejectsCycleWithProblemDetail() throws Exception {
+        mockMvc.perform(put("/transactions/50")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 100,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/51")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 200,
+                                  "type": "shopping",
+                                  "parent_id": 50
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/50")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 100,
+                                  "type": "cars",
+                                  "parent_id": 51
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Cyclic Transaction Reference"))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void putTransactionRejectsInvalidPayloadWithProblemDetail() throws Exception {
+        mockMvc.perform(put("/transactions/60")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "type": "   "
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Validation Error"))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void putTransactionRejectsMalformedJsonWithProblemDetail() throws Exception {
+        mockMvc.perform(put("/transactions/61")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{invalid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Malformed Request Body"))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+}

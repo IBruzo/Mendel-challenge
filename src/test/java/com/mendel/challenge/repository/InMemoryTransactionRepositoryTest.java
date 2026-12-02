@@ -1,0 +1,98 @@
+package com.mendel.challenge.repository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import com.mendel.challenge.exception.CyclicTransactionException;
+import com.mendel.challenge.model.Transaction;
+import java.math.BigDecimal;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class InMemoryTransactionRepositoryTest {
+
+    private InMemoryTransactionRepository repository;
+
+    @BeforeEach
+    void setUp() {
+        repository = new InMemoryTransactionRepository();
+    }
+
+    @Test
+    void savesAndFindsTransactionById() {
+        Transaction transaction = new Transaction(10L, new BigDecimal("5000"), "cars", null);
+
+        repository.save(transaction);
+
+        assertThat(repository.findById(10L)).contains(transaction);
+    }
+
+    @Test
+    void overwritesExistingTransactionOnUpsert() {
+        repository.save(new Transaction(10L, new BigDecimal("5000"), "cars", null));
+        Transaction updated = new Transaction(10L, new BigDecimal("7500.50"), "shopping", 1L);
+
+        repository.save(updated);
+
+        assertThat(repository.findById(10L)).contains(updated);
+    }
+
+    @Test
+    void allowsOutOfOrderParentReference() {
+        Transaction child = new Transaction(11L, new BigDecimal("10000"), "shopping", 10L);
+        Transaction parent = new Transaction(10L, new BigDecimal("5000"), "cars", null);
+
+        repository.save(child);
+        repository.save(parent);
+
+        assertThat(repository.findById(11L)).contains(child);
+        assertThat(repository.findById(10L)).contains(parent);
+    }
+
+    @Test
+    void allowsNegativeAndZeroAmountsWithExactPrecision() {
+        Transaction refund = new Transaction(1L, new BigDecimal("-12.34"), "refund", null);
+        Transaction zero = new Transaction(2L, BigDecimal.ZERO, "auth", null);
+
+        repository.save(refund);
+        repository.save(zero);
+
+        assertThat(repository.findById(1L).orElseThrow().amount()).isEqualByComparingTo("-12.34");
+        assertThat(repository.findById(2L).orElseThrow().amount()).isEqualByComparingTo("0");
+    }
+
+    @Test
+    void rejectsSelfReferencingTransaction() {
+        Transaction selfParent = new Transaction(10L, new BigDecimal("100"), "cars", 10L);
+
+        assertThatThrownBy(() -> repository.save(selfParent))
+                .isInstanceOf(CyclicTransactionException.class);
+        assertThat(repository.findById(10L)).isEmpty();
+    }
+
+    @Test
+    void rejectsTwoNodeCycleAndPreservesExistingState() {
+        Transaction first = new Transaction(10L, new BigDecimal("100"), "cars", null);
+        Transaction second = new Transaction(11L, new BigDecimal("200"), "shopping", 10L);
+        repository.save(first);
+        repository.save(second);
+
+        Transaction cyclicUpdate = new Transaction(10L, new BigDecimal("100"), "cars", 11L);
+
+        assertThatThrownBy(() -> repository.save(cyclicUpdate))
+                .isInstanceOf(CyclicTransactionException.class);
+        assertThat(repository.findById(10L)).contains(first);
+    }
+
+    @Test
+    void rejectsMultiHopCycle() {
+        repository.save(new Transaction(10L, new BigDecimal("100"), "cars", null));
+        repository.save(new Transaction(11L, new BigDecimal("200"), "shopping", 10L));
+        repository.save(new Transaction(12L, new BigDecimal("300"), "shopping", 11L));
+
+        Transaction cyclicUpdate = new Transaction(10L, new BigDecimal("100"), "cars", 12L);
+
+        assertThatThrownBy(() -> repository.save(cyclicUpdate))
+                .isInstanceOf(CyclicTransactionException.class);
+    }
+}

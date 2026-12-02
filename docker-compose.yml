@@ -1,0 +1,8 @@
+services:
+  transactions-service:
+    build: .
+    image: mendel-transactions:latest
+    container_name: mendel-transactions
+    ports:
+      - "8080:8080"
+    restart: unless-stopped

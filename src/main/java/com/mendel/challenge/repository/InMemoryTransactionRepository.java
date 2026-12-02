@@ -1,0 +1,104 @@
+package com.mendel.challenge.repository;
+
+import com.mendel.challenge.exception.CyclicTransactionException;
+import com.mendel.challenge.model.Transaction;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.locks.ReadWriteLock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class InMemoryTransactionRepository implements TransactionRepository {
+
+    private final ReadWriteLock lock = new ReentrantReadWriteLock();
+    private final Map<Long, Transaction> transactionsById = new HashMap<>();
+    private final Map<String, Set<Long>> idsByType = new HashMap<>();
+    private final Map<Long, Set<Long>> childrenByParentId = new HashMap<>();
+
+    @Override
+    public void save(Transaction transaction) {
+        lock.writeLock().lock();
+        try {
+            validateNoCycle(transaction.id(), transaction.parentId());
+            removeExistingIndexes(transaction.id());
+            indexTransaction(transaction);
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    @Override
+    public Optional<Transaction> findById(long id) {
+        lock.readLock().lock();
+        try {
+            return Optional.ofNullable(transactionsById.get(id));
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    public void clear() {
+        lock.writeLock().lock();
+        try {
+            transactionsById.clear();
+            idsByType.clear();
+            childrenByParentId.clear();
+        } finally {
+            lock.writeLock().unlock();
+        }
+    }
+
+    private void validateNoCycle(long transactionId, Long parentId) {
+        if (parentId == null) {
+            return;
+        }
+        Long cursor = parentId;
+        Set<Long> visited = new HashSet<>();
+        while (cursor != null) {
+            if (cursor == transactionId) {
+                throw new CyclicTransactionException(transactionId, parentId);
+            }
+            if (!visited.add(cursor)) {
+                break;
+            }
+            Transaction ancestor = transactionsById.get(cursor);
+            cursor = ancestor != null ? ancestor.parentId() : null;
+        }
+    }
+
+    private void removeExistingIndexes(long transactionId) {
+        Transaction existing = transactionsById.get(transactionId);
+        if (existing == null) {
+            return;
+        }
+        removeFromIndex(idsByType, existing.type(), transactionId);
+        if (existing.parentId() != null) {
+            removeFromIndex(childrenByParentId, existing.parentId(), transactionId);
+        }
+    }
+
+    private void indexTransaction(Transaction transaction) {
+        transactionsById.put(transaction.id(), transaction);
+        idsByType.computeIfAbsent(transaction.type(), ignored -> new LinkedHashSet<>())
+                .add(transaction.id());
+        if (transaction.parentId() != null) {
+            childrenByParentId.computeIfAbsent(transaction.parentId(), ignored -> new HashSet<>())
+                    .add(transaction.id());
+        }
+    }
+
+    private <K> void removeFromIndex(Map<K, Set<Long>> index, K key, long transactionId) {
+        Set<Long> ids = index.get(key);
+        if (ids != null) {
+            ids.remove(transactionId);
+            if (ids.isEmpty()) {
+                index.remove(key);
+            }
+        }
+    }
+}
