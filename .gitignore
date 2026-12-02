@@ -42,5 +42,7 @@ bin/
 Thumbs.db
 Desktop.ini
 
-# Challenge PDF (confidencial - no publicar en el repo)
-docs/Java_Code_Challenge.pdf
+# Verification evidence (local runs)
+.verify-evidence/
+
+.agents

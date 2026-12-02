@@ -1,4 +1,4 @@
-package com.mendel.challenge.infrastructure.web;
+package com.mendel.challenge.controller;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
