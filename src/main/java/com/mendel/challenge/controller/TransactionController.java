@@ -8,6 +8,8 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -42,5 +44,12 @@ public class TransactionController {
                 request.parentId()
         );
         return StatusResponse.ok();
+    }
+
+    @GetMapping("/types/{type}")
+    @Operation(summary = "List transaction IDs by type", description = "Returns a JSON list of all transaction IDs matching the given type, or an empty array if none exist.")
+    @ApiResponse(responseCode = "200", description = "Matching transaction IDs returned")
+    public List<Long> getTransactionsByType(@PathVariable("type") String type) {
+        return transactionService.getTransactionIdsByType(type);
     }
 }

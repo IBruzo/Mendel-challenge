@@ -5,6 +5,7 @@ import com.mendel.challenge.model.Transaction;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -37,6 +38,17 @@ public class InMemoryTransactionRepository implements TransactionRepository {
         lock.readLock().lock();
         try {
             return Optional.ofNullable(transactionsById.get(id));
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    @Override
+    public List<Long> findIdsByType(String type) {
+        lock.readLock().lock();
+        try {
+            Set<Long> ids = idsByType.get(type);
+            return ids == null ? List.of() : List.copyOf(ids);
         } finally {
             lock.readLock().unlock();
         }

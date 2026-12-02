@@ -1,6 +1,8 @@
 package com.mendel.challenge.controller;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -168,5 +170,83 @@ class TransactionControllerIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Malformed Request Body"))
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void getTransactionsByTypeReturnsMatchingIdsAndEmptyListWhenAbsent() throws Exception {
+        mockMvc.perform(put("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/11")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 10000,
+                                  "type": "shopping",
+                                  "parent_id": 10
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/12")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "shopping",
+                                  "parent_id": 11
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/types/cars"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[10]"));
+
+        mockMvc.perform(get("/transactions/types/shopping"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[11, 12]"));
+
+        mockMvc.perform(get("/transactions/types/nonexistent"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+    }
+
+    @Test
+    void getTransactionsByTypeReflectsUpsertTypeChange() throws Exception {
+        mockMvc.perform(put("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "travel"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/types/cars"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[]"));
+
+        mockMvc.perform(get("/transactions/types/travel"))
+                .andExpect(status().isOk())
+                .andExpect(content().json("[10]"));
     }
 }

@@ -95,4 +95,24 @@ class InMemoryTransactionRepositoryTest {
         assertThatThrownBy(() -> repository.save(cyclicUpdate))
                 .isInstanceOf(CyclicTransactionException.class);
     }
+
+    @Test
+    void findsTransactionIdsByType() {
+        repository.save(new Transaction(10L, new BigDecimal("5000"), "cars", null));
+        repository.save(new Transaction(11L, new BigDecimal("10000"), "shopping", 10L));
+        repository.save(new Transaction(12L, new BigDecimal("5000"), "shopping", 11L));
+
+        assertThat(repository.findIdsByType("cars")).containsExactly(10L);
+        assertThat(repository.findIdsByType("shopping")).containsExactly(11L, 12L);
+        assertThat(repository.findIdsByType("unknown")).isEmpty();
+    }
+
+    @Test
+    void updatesTypeIndexWhenTransactionTypeChangesOnUpsert() {
+        repository.save(new Transaction(10L, new BigDecimal("5000"), "cars", null));
+        repository.save(new Transaction(10L, new BigDecimal("5000"), "travel", null));
+
+        assertThat(repository.findIdsByType("cars")).isEmpty();
+        assertThat(repository.findIdsByType("travel")).containsExactly(10L);
+    }
 }
