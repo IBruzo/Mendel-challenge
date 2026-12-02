@@ -6,29 +6,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.mendel.challenge.repository.InMemoryTransactionRepository;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @AutoConfigureMockMvc
+@DirtiesContext(classMode = DirtiesContext.ClassMode.BEFORE_EACH_TEST_METHOD)
 class TransactionControllerIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
-
-    @Autowired
-    private InMemoryTransactionRepository repository;
-
-    @BeforeEach
-    void setUp() {
-        repository.clear();
-    }
 
     @Test
     void putTransactionWithoutParentReturnsOk() throws Exception {
@@ -169,6 +161,21 @@ class TransactionControllerIntegrationTest {
                         .content("{invalid"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Malformed Request Body"))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void putTransactionRejectsInvalidPathParameterWithProblemDetail() throws Exception {
+        mockMvc.perform(put("/transactions/abc")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 100,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid Path Parameter"))
                 .andExpect(jsonPath("$.status").value(400));
     }
 

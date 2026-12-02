@@ -54,17 +54,6 @@ public class InMemoryTransactionRepository implements TransactionRepository {
         }
     }
 
-    public void clear() {
-        lock.writeLock().lock();
-        try {
-            transactionsById.clear();
-            idsByType.clear();
-            childrenByParentId.clear();
-        } finally {
-            lock.writeLock().unlock();
-        }
-    }
-
     private void validateNoCycle(long transactionId, Long parentId) {
         if (parentId == null) {
             return;
