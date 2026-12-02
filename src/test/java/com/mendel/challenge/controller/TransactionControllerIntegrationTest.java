@@ -256,4 +256,149 @@ class TransactionControllerIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(content().json("[10]"));
     }
+
+    @Test
+    void getTransactionSumReturnsTransitiveSumMatchingSpecExamples() throws Exception {
+        mockMvc.perform(put("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/11")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 10000,
+                                  "type": "shopping",
+                                  "parent_id": 10
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/12")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "shopping",
+                                  "parent_id": 11
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/sum/10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(20000));
+
+        mockMvc.perform(get("/transactions/sum/11"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(15000));
+
+        mockMvc.perform(get("/transactions/sum/12"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(5000));
+    }
+
+    @Test
+    void getTransactionSumHandlesOutOfOrderParentArrival() throws Exception {
+        mockMvc.perform(put("/transactions/11")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 10000,
+                                  "type": "shopping",
+                                  "parent_id": 10
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/sum/10"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Transaction Not Found"))
+                .andExpect(jsonPath("$.status").value(404));
+
+        mockMvc.perform(put("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 5000,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/sum/10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(15000));
+    }
+
+    @Test
+    void getTransactionSumReflectsUpsertReparentingAndExactDecimalPrecision() throws Exception {
+        mockMvc.perform(put("/transactions/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 0.1,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 0.2,
+                                  "type": "cars",
+                                  "parent_id": 1
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/sum/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(0.3));
+
+        mockMvc.perform(put("/transactions/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": -0.05,
+                                  "type": "refund",
+                                  "parent_id": 1
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/sum/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(0.05));
+
+        mockMvc.perform(put("/transactions/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": -0.05,
+                                  "type": "refund"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/sum/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(0.1));
+    }
+
+    @Test
+    void getTransactionSumReturnsNotFoundProblemDetailWhenMissing() throws Exception {
+        mockMvc.perform(get("/transactions/sum/999"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.title").value("Transaction Not Found"))
+                .andExpect(jsonPath("$.status").value(404));
+    }
 }

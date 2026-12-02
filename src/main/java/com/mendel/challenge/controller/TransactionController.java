@@ -1,6 +1,7 @@
 package com.mendel.challenge.controller;
 
 import com.mendel.challenge.controller.dto.StatusResponse;
+import com.mendel.challenge.controller.dto.SumResponse;
 import com.mendel.challenge.controller.dto.TransactionRequest;
 import com.mendel.challenge.service.TransactionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -51,5 +52,15 @@ public class TransactionController {
     @ApiResponse(responseCode = "200", description = "Matching transaction IDs returned")
     public List<Long> getTransactionsByType(@PathVariable("type") String type) {
         return transactionService.getTransactionIdsByType(type);
+    }
+
+    @GetMapping("/sum/{transactionId}")
+    @Operation(summary = "Calculate transitive transaction sum", description = "Returns the sum of all transactions transitively linked by parent_id to the given transaction ID.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Transitive sum calculated"),
+            @ApiResponse(responseCode = "404", description = "Transaction not found")
+    })
+    public SumResponse getTransactionSum(@PathVariable("transactionId") long transactionId) {
+        return new SumResponse(transactionService.getTransitiveSum(transactionId));
     }
 }

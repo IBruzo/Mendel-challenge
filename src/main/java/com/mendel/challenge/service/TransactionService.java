@@ -1,5 +1,6 @@
 package com.mendel.challenge.service;
 
+import com.mendel.challenge.exception.TransactionNotFoundException;
 import com.mendel.challenge.model.Transaction;
 import com.mendel.challenge.repository.TransactionRepository;
 import java.math.BigDecimal;
@@ -22,5 +23,10 @@ public class TransactionService {
 
     public List<Long> getTransactionIdsByType(String type) {
         return transactionRepository.findIdsByType(type);
+    }
+
+    public BigDecimal getTransitiveSum(long transactionId) {
+        return transactionRepository.sumTransitiveById(transactionId)
+                .orElseThrow(() -> new TransactionNotFoundException(transactionId));
     }
 }

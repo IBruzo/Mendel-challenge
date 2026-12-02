@@ -2,6 +2,9 @@ package com.mendel.challenge.repository;
 
 import com.mendel.challenge.exception.CyclicTransactionException;
 import com.mendel.challenge.model.Transaction;
+import java.math.BigDecimal;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -49,6 +52,41 @@ public class InMemoryTransactionRepository implements TransactionRepository {
         try {
             Set<Long> ids = idsByType.get(type);
             return ids == null ? List.of() : List.copyOf(ids);
+        } finally {
+            lock.readLock().unlock();
+        }
+    }
+
+    @Override
+    public Optional<BigDecimal> sumTransitiveById(long id) {
+        lock.readLock().lock();
+        try {
+            if (!transactionsById.containsKey(id)) {
+                return Optional.empty();
+            }
+            BigDecimal total = BigDecimal.ZERO;
+            Deque<Long> queue = new ArrayDeque<>();
+            Set<Long> visited = new HashSet<>();
+            queue.add(id);
+            visited.add(id);
+
+            
+            while (!queue.isEmpty()) {
+                Long currentId = queue.poll();
+                Transaction current = transactionsById.get(currentId);
+                if (current != null) {
+                    total = total.add(current.amount());
+                }
+                Set<Long> children = childrenByParentId.get(currentId);
+                if (children != null) {
+                    for (Long childId : children) {
+                        if (visited.add(childId)) {
+                            queue.add(childId);
+                        }
+                    }
+                }
+            }
+            return Optional.of(total);
         } finally {
             lock.readLock().unlock();
         }

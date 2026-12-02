@@ -1,6 +1,7 @@
 package com.mendel.challenge.controller;
 
 import com.mendel.challenge.exception.CyclicTransactionException;
+import com.mendel.challenge.exception.TransactionNotFoundException;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,13 @@ public class GlobalExceptionHandler {
     public ProblemDetail handleCyclicTransaction(CyclicTransactionException ex) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
         problem.setTitle("Cyclic Transaction Reference");
+        return problem;
+    }
+
+    @ExceptionHandler(TransactionNotFoundException.class)
+    public ProblemDetail handleTransactionNotFound(TransactionNotFoundException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+        problem.setTitle("Transaction Not Found");
         return problem;
     }
 

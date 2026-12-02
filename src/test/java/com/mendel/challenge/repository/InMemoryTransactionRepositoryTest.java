@@ -115,4 +115,30 @@ class InMemoryTransactionRepositoryTest {
         assertThat(repository.findIdsByType("cars")).isEmpty();
         assertThat(repository.findIdsByType("travel")).containsExactly(10L);
     }
+
+    @Test
+    void sumsTransitivelyConnectedTransactionsAndReturnsEmptyWhenMissing() {
+        repository.save(new Transaction(10L, new BigDecimal("5000"), "cars", null));
+        repository.save(new Transaction(11L, new BigDecimal("10000"), "shopping", 10L));
+        repository.save(new Transaction(12L, new BigDecimal("5000"), "shopping", 11L));
+
+        assertThat(repository.sumTransitiveById(10L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("20000"));
+        assertThat(repository.sumTransitiveById(11L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("15000"));
+        assertThat(repository.sumTransitiveById(12L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("5000"));
+        assertThat(repository.sumTransitiveById(999L)).isEmpty();
+    }
+
+    @Test
+    void sumsDeepChainIterativelyWithoutStackOverflow() {
+        int chainLength = 10_000;
+        repository.save(new Transaction(1L, BigDecimal.ONE, "chain", null));
+        for (long i = 2; i <= chainLength; i++) {
+            repository.save(new Transaction(i, BigDecimal.ONE, "chain", i - 1));
+        }
+
+        assertThat(repository.sumTransitiveById(1L))
+                .get()
+                .usingComparator(BigDecimal::compareTo)
+                .isEqualTo(BigDecimal.valueOf(chainLength));
+    }
 }
