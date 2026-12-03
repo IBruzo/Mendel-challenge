@@ -5,6 +5,7 @@ In-memory REST service built with Java 21 and Spring Boot 3. It stores transacti
 ## Tech stack
 
 - Java 21 and Spring Boot 3.4.5
+- Spring Boot Actuator (health probes, info, and metrics)
 - Maven 3.9+
 - Springdoc OpenAPI (`springdoc-openapi-starter-webmvc-ui` 2.8.6) for Swagger UI
 - JUnit 5, AssertJ, and Spring MockMvc
@@ -68,7 +69,10 @@ You can inspect schemas, validation constraints, and error responses, or call en
 | `PUT` | `/transactions/{transaction_id}` | Create or update (upsert) a transaction | `200 OK` `{"status":"ok"}` |
 | `GET` | `/transactions/types/{type}` | List all transaction IDs matching `type` | `200 OK` `[10, 11]` (or `[]`) |
 | `GET` | `/transactions/sum/{transaction_id}` | Transitive sum of `transaction_id` and all linked descendants | `200 OK` `{"sum":20000}` |
-| `GET` | `/health` | Service health check | `200 OK` `{"status":"ok"}` |
+| `GET` | `/health` | Lightweight application health check | `200 OK` `{"status":"ok"}` |
+| `GET` | `/actuator/health` | Spring Boot Actuator probes for container liveness/readiness (also `/liveness`, `/readiness`, `/info`, `/metrics`) | `200 OK` `{"status":"UP",...}` |
+
+`/health` provides a minimal application check (`{"status":"ok"}`), while Actuator exposes `health` (with details and `/liveness`/`/readiness` probes), `info`, and `metrics` without authentication for local inspection and container readiness checks. Lock Actuator endpoints down or move them to a management port before deploying to production.
 
 ### Example walkthrough
 
@@ -103,15 +107,25 @@ curl http://localhost:8080/transactions/sum/11
 
 ### Error handling (`ProblemDetail`)
 
-All errors return Spring Boot 3 `application/problem+json` payloads:
+All errors, including Spring MVC framework errors (`spring.mvc.problemdetails.enabled=true`), return RFC 7807 `application/problem+json` payloads:
 
 | Condition | HTTP status | `title` |
 | :--- | :---: | :--- |
-| Missing `amount` or blank `type` | `400` | `Validation Error` |
+| Missing/out-of-range `amount` or blank/overlong `type` | `400` | `Validation Error` |
 | Self-reference (`id == parent_id`) or cycle (`A -> B -> A`) | `400` | `Cyclic Transaction Reference` |
+| Unknown JSON field (for example, `parentId` instead of `parent_id`) | `400` | `Unknown Request Field` |
 | Malformed JSON body | `400` | `Malformed Request Body` |
 | Non-numeric path parameter | `400` | `Invalid Path Parameter` |
-| Unknown `transaction_id` on `/transactions/sum/{id}` | `404` | `Transaction Not Found` |
+| Unknown `transaction_id` on `/transactions/sum/{transaction_id}` | `404` | `Transaction Not Found` |
+| Unsupported HTTP method or media type | `405` / `415` | Standard Spring `ProblemDetail` title |
+
+## Design decisions and tradeoffs
+
+- **Materialized subtree sums.** `InMemoryTransactionRepository` updates `subtreeSumById` on every write, so `GET /transactions/sum/{transaction_id}` runs in `O(1)` time. Writes walk the ancestor chain in `O(D)` time, where `D` is tree depth, which favors read-heavy shallow trees over deep write-heavy chains. Out-of-order children accumulate into a phantom entry in `subtreeSumById` until the parent transaction arrives. Zero totals are evicted from `subtreeSumById`, and `transactionsById.containsKey(id)` distinguishes an existing zero-sum transaction from a missing ID.
+- **Exact decimal precision.** Amounts use `BigDecimal` instead of `double` to prevent binary floating-point rounding drift (such as `0.1 + 0.2`), bounded by `@Digits(integer = 30, fraction = 10)` so extreme scientific exponents cannot exhaust CPU or memory.
+- **Upserts and out-of-order parents.** `PUT /transactions/{transaction_id}` creates or overwrites a transaction, reindexes `type` only when it changes, allows children to arrive before their parent, and rejects self-references or cycles without mutating existing state.
+- **Concurrency and storage scope.** A single `ReentrantReadWriteLock` guards the in-memory maps. Data is volatile, unbounded in heap, and local to one JVM instance, matching the single-node in-memory scope of the challenge. Horizontal scaling would require moving state to a shared non-SQL store such as Redis or a graph database.
+- **Isolated integration tests.** `TransactionControllerIntegrationTest` resets the Spring context via `@DirtiesContext` before each test method to keep production repository code free of test-only reset hooks, trading test runtime for strict isolation.
 
 ## Package layout
 
@@ -125,7 +139,7 @@ Requests flow through `controller` -> `service` -> `repository` -> `model`:
 
 ## Testing
 
-Unit tests cover repository graph and index invariants (including a 10,000-node chain). Integration tests exercise the HTTP endpoints through `MockMvc`.
+Unit tests cover model validation, service delegation, and repository invariants (branching trees, same-tree reparenting, out-of-order cycles, zero-sum subtrees, concurrent reads and writes, and a 10,000-node chain). Integration tests exercise the HTTP endpoints, `ProblemDetail` payloads, Actuator probes, and `/v3/api-docs` through `MockMvc`.
 
 ```bash
 mvn test
