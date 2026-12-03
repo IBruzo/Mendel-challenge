@@ -565,4 +565,14 @@ class TransactionControllerIntegrationTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.status").value(405));
     }
+
+    @Test
+    void openApiDocsEndpointReturnsTransactionPaths() throws Exception {
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['/transactions/{transaction_id}'].put").exists())
+                .andExpect(jsonPath("$.paths['/transactions/types/{type}'].get").exists())
+                .andExpect(jsonPath("$.paths['/transactions/sum/{transaction_id}'].get").exists())
+                .andExpect(jsonPath("$.paths['/health'].get.tags[0]").value("Health"));
+    }
 }
