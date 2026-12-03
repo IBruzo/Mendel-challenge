@@ -4,7 +4,6 @@ import com.mendel.challenge.exception.CyclicTransactionException;
 import com.mendel.challenge.model.Transaction;
 import java.math.BigDecimal;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -27,14 +26,13 @@ public class InMemoryTransactionRepository implements TransactionRepository {
     public void save(Transaction transaction) {
         lock.writeLock().lock();
         try {
-            validateNoCycle(transaction.id(), transaction.parentId());
             Transaction existing = transactionsById.get(transaction.id());
-            if (existing != null) {
-                removeFromIndex(idsByType, existing.type(), existing.id());
+            Long oldParentId = existing != null ? existing.parentId() : null;
+            if (existing == null || !Objects.equals(oldParentId, transaction.parentId())) {
+                validateNoCycle(transaction.id(), transaction.parentId());
             }
             transactionsById.put(transaction.id(), transaction);
-            idsByType.computeIfAbsent(transaction.type(), ignored -> new LinkedHashSet<>())
-                    .add(transaction.id());
+            updateTypeIndex(existing, transaction);
             updateSubtreeSums(existing, transaction);
         } finally {
             lock.writeLock().unlock();
@@ -75,17 +73,29 @@ public class InMemoryTransactionRepository implements TransactionRepository {
         }
     }
 
+    private void updateTypeIndex(Transaction existing, Transaction incoming) {
+        if (existing != null && existing.type().equals(incoming.type())) {
+            return;
+        }
+        if (existing != null) {
+            removeFromIndex(idsByType, existing.type(), existing.id());
+        }
+        idsByType.computeIfAbsent(incoming.type(), ignored -> new LinkedHashSet<>())
+                .add(incoming.id());
+    }
+
     private void validateNoCycle(long transactionId, Long parentId) {
         if (parentId == null) {
             return;
         }
         Long cursor = parentId;
-        Set<Long> visited = new HashSet<>();
+        int maxHops = transactionsById.size() + 1;
+        int hops = 0;
         while (cursor != null) {
             if (cursor == transactionId) {
                 throw new CyclicTransactionException(transactionId, parentId);
             }
-            if (!visited.add(cursor)) {
+            if (++hops > maxHops) {
                 break;
             }
             Transaction ancestor = transactionsById.get(cursor);
@@ -104,9 +114,11 @@ public class InMemoryTransactionRepository implements TransactionRepository {
         setSubtreeSum(id, newSubtreeSum);
 
         if (Objects.equals(oldParentId, newParentId)) {
-            BigDecimal delta = newSubtreeSum.subtract(oldSubtreeSum);
-            if (delta.compareTo(BigDecimal.ZERO) != 0) {
-                propagateDelta(newParentId, delta);
+            if (newParentId != null) {
+                BigDecimal delta = newSubtreeSum.subtract(oldSubtreeSum);
+                if (delta.compareTo(BigDecimal.ZERO) != 0) {
+                    propagateDelta(newParentId, delta);
+                }
             }
             return;
         }
@@ -120,9 +132,13 @@ public class InMemoryTransactionRepository implements TransactionRepository {
     }
 
     private void propagateDelta(Long startParentId, BigDecimal delta) {
+        if (startParentId == null) {
+            return;
+        }
         Long cursor = startParentId;
-        Set<Long> visited = new HashSet<>();
-        while (cursor != null && visited.add(cursor)) {
+        int maxHops = transactionsById.size() + 1;
+        int hops = 0;
+        while (cursor != null && hops++ < maxHops) {
             BigDecimal updated = subtreeSumById.getOrDefault(cursor, BigDecimal.ZERO).add(delta);
             setSubtreeSum(cursor, updated);
             Transaction ancestor = transactionsById.get(cursor);
