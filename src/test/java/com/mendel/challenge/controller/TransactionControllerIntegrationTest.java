@@ -1,6 +1,7 @@
 package com.mendel.challenge.controller;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -99,6 +100,7 @@ class TransactionControllerIntegrationTest {
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Cyclic Transaction Reference"))
                 .andExpect(jsonPath("$.status").value(400));
     }
@@ -136,6 +138,7 @@ class TransactionControllerIntegrationTest {
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Cyclic Transaction Reference"))
                 .andExpect(jsonPath("$.status").value(400));
     }
@@ -150,8 +153,11 @@ class TransactionControllerIntegrationTest {
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Validation Error"))
-                .andExpect(jsonPath("$.status").value(400));
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors.amount").exists())
+                .andExpect(jsonPath("$.errors.type").exists());
     }
 
     @Test
@@ -160,8 +166,43 @@ class TransactionControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{invalid"))
                 .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Malformed Request Body"))
                 .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void putTransactionRejectsUnknownJsonFieldWithProblemDetail() throws Exception {
+        mockMvc.perform(put("/transactions/62")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 100,
+                                  "type": "cars",
+                                  "parentId": 10
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Unknown Request Field"))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void putTransactionRejectsOutOfRangeAmountWithProblemDetail() throws Exception {
+        mockMvc.perform(put("/transactions/63")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 1e9999999,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Validation Error"))
+                .andExpect(jsonPath("$.status").value(400))
+                .andExpect(jsonPath("$.errors.amount").exists());
     }
 
     @Test
@@ -175,6 +216,7 @@ class TransactionControllerIntegrationTest {
                                 }
                                 """))
                 .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Invalid Path Parameter"))
                 .andExpect(jsonPath("$.status").value(400));
     }
@@ -398,7 +440,129 @@ class TransactionControllerIntegrationTest {
     void getTransactionSumReturnsNotFoundProblemDetailWhenMissing() throws Exception {
         mockMvc.perform(get("/transactions/sum/999"))
                 .andExpect(status().isNotFound())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.title").value("Transaction Not Found"))
                 .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void getTransactionSumRejectsInvalidPathParameterWithProblemDetail() throws Exception {
+        mockMvc.perform(get("/transactions/sum/abc"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.title").value("Invalid Path Parameter"))
+                .andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void putTransactionWithExplicitNullParentDetachesChild() throws Exception {
+        mockMvc.perform(put("/transactions/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 100,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 50,
+                                  "type": "cars",
+                                  "parent_id": 1
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 50,
+                                  "type": "cars",
+                                  "parent_id": null
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/sum/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(100));
+    }
+
+    @Test
+    void getTransactionSumCalculatesBranchingTreeCorrectly() throws Exception {
+        mockMvc.perform(put("/transactions/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 100,
+                                  "type": "root"
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 200,
+                                  "type": "branch",
+                                  "parent_id": 1
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 300,
+                                  "type": "branch",
+                                  "parent_id": 1
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/transactions/4")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 50,
+                                  "type": "leaf",
+                                  "parent_id": 2
+                                }
+                                """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/transactions/sum/1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(650));
+
+        mockMvc.perform(get("/transactions/sum/2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(250));
+
+        mockMvc.perform(get("/transactions/sum/3"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sum").value(300));
+    }
+
+    @Test
+    void unsupportedHttpMethodReturnsProblemDetail() throws Exception {
+        mockMvc.perform(post("/transactions/10")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "amount": 100,
+                                  "type": "cars"
+                                }
+                                """))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.status").value(405));
     }
 }

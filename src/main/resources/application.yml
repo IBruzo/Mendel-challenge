@@ -7,6 +7,12 @@ spring:
     name: transactions-service
   lifecycle:
     timeout-per-shutdown-phase: 20s
+  mvc:
+    problemdetails:
+      enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
 
 management:
   endpoints:
