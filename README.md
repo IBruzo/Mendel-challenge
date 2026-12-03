@@ -144,3 +144,12 @@ Unit tests cover model validation, service delegation, and repository invariants
 ```bash
 mvn test
 ```
+
+## AI-assisted development workflow
+
+Development followed a structured AI-assisted workflow built around **pstack** and a project-local **verification skill**, keeping every change small, auditable, and proven against the running service:
+
+- **pstack workflow and principles.** Used `pstack` skills for design review, adversarial edge-case checking, tradeoff analysis, and incremental refactoring—enforcing boundary validation, minimal abstractions, and clear commit boundaries rather than unreviewed bulk generation.
+- **Automated verification skill.** Paired unit and `MockMvc` tests with a local end-to-end verification skill (gitignored along with its run artifacts) that runs two gates before each milestone:
+  - **Static architecture and hygiene checks:** validates the allowed package layout (`controller`, `service`, `repository`, `model`, `exception`), strict layer import direction, exception placement, absence of SQL/JPA/JDBC dependencies in `pom.xml`, and comment-free Java code.
+  - **Isolated live HTTP checks:** builds the executable JAR, boots an isolated instance on a dedicated port, verifies readiness, drives real HTTP requests (following every `PUT` mutation with `GET` reads), records request/response proof artifacts, and tears down only the spawned process.
