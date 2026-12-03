@@ -18,4 +18,6 @@ USER appuser
 COPY --from=build /app/target/*.jar app.jar
 
 EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s --start-period=15s --retries=3 \
+  CMD wget -qO- "http://localhost:${SERVER_PORT:-8080}/actuator/health/readiness" > /dev/null || exit 1
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75.0", "-jar", "app.jar"]
