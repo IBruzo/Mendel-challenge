@@ -3,13 +3,12 @@ package com.mendel.challenge.repository;
 import com.mendel.challenge.exception.CyclicTransactionException;
 import com.mendel.challenge.model.Transaction;
 import java.math.BigDecimal;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.locks.ReadWriteLock;
@@ -22,15 +21,21 @@ public class InMemoryTransactionRepository implements TransactionRepository {
     private final ReadWriteLock lock = new ReentrantReadWriteLock();
     private final Map<Long, Transaction> transactionsById = new HashMap<>();
     private final Map<String, Set<Long>> idsByType = new HashMap<>();
-    private final Map<Long, Set<Long>> childrenByParentId = new HashMap<>();
+    private final Map<Long, BigDecimal> subtreeSumById = new HashMap<>();
 
     @Override
     public void save(Transaction transaction) {
         lock.writeLock().lock();
         try {
             validateNoCycle(transaction.id(), transaction.parentId());
-            removeExistingIndexes(transaction.id());
-            indexTransaction(transaction);
+            Transaction existing = transactionsById.get(transaction.id());
+            if (existing != null) {
+                removeFromIndex(idsByType, existing.type(), existing.id());
+            }
+            transactionsById.put(transaction.id(), transaction);
+            idsByType.computeIfAbsent(transaction.type(), ignored -> new LinkedHashSet<>())
+                    .add(transaction.id());
+            updateSubtreeSums(existing, transaction);
         } finally {
             lock.writeLock().unlock();
         }
@@ -64,53 +69,72 @@ public class InMemoryTransactionRepository implements TransactionRepository {
             if (!transactionsById.containsKey(id)) {
                 return Optional.empty();
             }
-            BigDecimal total = BigDecimal.ZERO;
-            Deque<Long> queue = new ArrayDeque<>();
-            queue.add(id);
-
-            while (!queue.isEmpty()) {
-                Long currentId = queue.poll();
-                total = total.add(transactionsById.get(currentId).amount());
-                Set<Long> children = childrenByParentId.get(currentId);
-                if (children != null) {
-                    queue.addAll(children);
-                }
-            }
-            return Optional.of(total);
+            return Optional.of(subtreeSumById.getOrDefault(id, BigDecimal.ZERO));
         } finally {
             lock.readLock().unlock();
         }
     }
 
     private void validateNoCycle(long transactionId, Long parentId) {
+        if (parentId == null) {
+            return;
+        }
         Long cursor = parentId;
+        Set<Long> visited = new HashSet<>();
         while (cursor != null) {
             if (cursor == transactionId) {
                 throw new CyclicTransactionException(transactionId, parentId);
+            }
+            if (!visited.add(cursor)) {
+                break;
             }
             Transaction ancestor = transactionsById.get(cursor);
             cursor = ancestor != null ? ancestor.parentId() : null;
         }
     }
 
-    private void removeExistingIndexes(long transactionId) {
-        Transaction existing = transactionsById.get(transactionId);
-        if (existing == null) {
+    private void updateSubtreeSums(Transaction existing, Transaction incoming) {
+        long id = incoming.id();
+        BigDecimal oldSubtreeSum = subtreeSumById.getOrDefault(id, BigDecimal.ZERO);
+        BigDecimal oldAmount = existing != null ? existing.amount() : BigDecimal.ZERO;
+        Long oldParentId = existing != null ? existing.parentId() : null;
+        Long newParentId = incoming.parentId();
+        BigDecimal newSubtreeSum = oldSubtreeSum.subtract(oldAmount).add(incoming.amount());
+
+        setSubtreeSum(id, newSubtreeSum);
+
+        if (Objects.equals(oldParentId, newParentId)) {
+            BigDecimal delta = newSubtreeSum.subtract(oldSubtreeSum);
+            if (delta.compareTo(BigDecimal.ZERO) != 0) {
+                propagateDelta(newParentId, delta);
+            }
             return;
         }
-        removeFromIndex(idsByType, existing.type(), transactionId);
-        if (existing.parentId() != null) {
-            removeFromIndex(childrenByParentId, existing.parentId(), transactionId);
+
+        if (oldParentId != null && oldSubtreeSum.compareTo(BigDecimal.ZERO) != 0) {
+            propagateDelta(oldParentId, oldSubtreeSum.negate());
+        }
+        if (newParentId != null && newSubtreeSum.compareTo(BigDecimal.ZERO) != 0) {
+            propagateDelta(newParentId, newSubtreeSum);
         }
     }
 
-    private void indexTransaction(Transaction transaction) {
-        transactionsById.put(transaction.id(), transaction);
-        idsByType.computeIfAbsent(transaction.type(), ignored -> new LinkedHashSet<>())
-                .add(transaction.id());
-        if (transaction.parentId() != null) {
-            childrenByParentId.computeIfAbsent(transaction.parentId(), ignored -> new HashSet<>())
-                    .add(transaction.id());
+    private void propagateDelta(Long startParentId, BigDecimal delta) {
+        Long cursor = startParentId;
+        Set<Long> visited = new HashSet<>();
+        while (cursor != null && visited.add(cursor)) {
+            BigDecimal updated = subtreeSumById.getOrDefault(cursor, BigDecimal.ZERO).add(delta);
+            setSubtreeSum(cursor, updated);
+            Transaction ancestor = transactionsById.get(cursor);
+            cursor = ancestor != null ? ancestor.parentId() : null;
+        }
+    }
+
+    private void setSubtreeSum(long id, BigDecimal value) {
+        if (value.compareTo(BigDecimal.ZERO) == 0) {
+            subtreeSumById.remove(id);
+        } else {
+            subtreeSumById.put(id, value);
         }
     }
 

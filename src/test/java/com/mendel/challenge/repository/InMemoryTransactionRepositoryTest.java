@@ -141,4 +141,48 @@ class InMemoryTransactionRepositoryTest {
                 .usingComparator(BigDecimal::compareTo)
                 .isEqualTo(BigDecimal.valueOf(chainLength));
     }
+
+    @Test
+    void propagatesPreAccumulatedOutOfOrderChildrenWhenMiddleNodeArrives() {
+        repository.save(new Transaction(12L, new BigDecimal("5000"), "shopping", 11L));
+        repository.save(new Transaction(10L, new BigDecimal("1000"), "cars", null));
+        repository.save(new Transaction(11L, new BigDecimal("2000"), "shopping", 10L));
+
+        assertThat(repository.sumTransitiveById(10L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("8000"));
+        assertThat(repository.sumTransitiveById(11L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("7000"));
+        assertThat(repository.sumTransitiveById(12L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("5000"));
+    }
+
+    @Test
+    void movesEntireSubtreeSumOnReparentingWithAmountChange() {
+        repository.save(new Transaction(1L, new BigDecimal("100"), "rootA", null));
+        repository.save(new Transaction(2L, new BigDecimal("200"), "rootB", null));
+        repository.save(new Transaction(3L, new BigDecimal("50"), "mid", 1L));
+        repository.save(new Transaction(4L, new BigDecimal("25"), "leaf", 3L));
+
+        repository.save(new Transaction(3L, new BigDecimal("80"), "mid", 2L));
+
+        assertThat(repository.sumTransitiveById(1L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("100"));
+        assertThat(repository.sumTransitiveById(2L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("305"));
+        assertThat(repository.sumTransitiveById(3L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("105"));
+        assertThat(repository.sumTransitiveById(4L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("25"));
+    }
+
+    @Test
+    void cleansPhantomParentSumWhenOutOfOrderChildReparentsBeforeParentArrives() {
+        repository.save(new Transaction(11L, new BigDecimal("500"), "shopping", 10L));
+        repository.save(new Transaction(11L, new BigDecimal("500"), "shopping", null));
+        repository.save(new Transaction(10L, new BigDecimal("100"), "cars", null));
+
+        assertThat(repository.sumTransitiveById(10L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("100"));
+        assertThat(repository.sumTransitiveById(11L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(new BigDecimal("500"));
+    }
+
+    @Test
+    void returnsZeroSumWhenTransactionAndChildrenCancelOut() {
+        repository.save(new Transaction(1L, new BigDecimal("100"), "charge", null));
+        repository.save(new Transaction(2L, new BigDecimal("-100"), "refund", 1L));
+
+        assertThat(repository.sumTransitiveById(1L)).get().usingComparator(BigDecimal::compareTo).isEqualTo(BigDecimal.ZERO);
+    }
 }
